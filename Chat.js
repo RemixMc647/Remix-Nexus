@@ -1097,6 +1097,11 @@ function reportSeen(){
   socket.emit('chat:seen', { room: activeRoomId, ids });
 }
 
+// Text that rides along with a photo or voice note (e.g. "@ai what is this?" or the AI's written reply)
+function mediaCaption(m){
+  return m.text ? `<span class="msg-text">${escapeHTML(m.text)}</span>` : '';
+}
+
 function renderMessages(){
   const room = rooms.find(r => r.id === activeRoomId);
   activeRoomNameEl.textContent = room ? room.name : 'Room';
@@ -1122,14 +1127,14 @@ function renderMessages(){
 
     let bodyBlock;
     if (m.media && m.media.data){
-      bodyBlock = m.media.type === 'video'
+      bodyBlock = (m.media.type === 'video'
         ? `<div class="media-note"><video controls preload="metadata" src="${safeSrc(m.media.data)}"></video></div>`
-        : `<div class="media-note"><img src="${safeSrc(m.media.data)}" alt="Shared image" loading="lazy"></div>`;
+        : `<div class="media-note"><img src="${safeSrc(m.media.data)}" alt="Shared image" loading="lazy"></div>`) + mediaCaption(m);
     } else if (m.audio && m.audio.data){
       bodyBlock = `<div class="voice-note">
            <audio controls preload="metadata" src="${safeSrc(m.audio.data)}"></audio>
            <span class="voice-note-duration">${formatDuration(m.audio.duration)}</span>
-         </div>`;
+         </div>` + mediaCaption(m);
     } else {
       bodyBlock = `<span class="msg-text">${highlightText(m.text, searchQuery)}</span>`;
     }
@@ -1552,6 +1557,12 @@ if (socket){
       clearUnread(room);
       markRoomRead(room);
       renderMessages();
+
+      // Nexus AI answered with a voice clip: try to play it right away
+      if (message.isAI && message.audio && message.audio.data && message.id){
+        const clip = messagesEl.querySelector(`.msg-row[data-id="${CSS.escape(String(message.id))}"] audio`);
+        if (clip) clip.play().catch(() => {}); // browser may block autoplay — the play button still works
+      }
     } else if (!isMine){
       // Not looking at this room right now (other room, room list, or app in
       // the background) — it becomes a badge on the room, like WhatsApp.
@@ -1816,10 +1827,14 @@ async function sendMedia(file){
     return;
   }
 
+  // If the box holds "@ai ...", it becomes the photo's caption so the AI answers about the photo
+  const captionRaw = (messageInput && messageInput.value || '').trim();
+  const aiCaption = !isVideo && /^@ai\b/i.test(captionRaw) ? captionRaw.slice(0, 500) : '';
+
   const message = {
     id: generateId(),
     author: getUsername(),
-    text: '',
+    text: aiCaption,
     media: { type: isVideo ? 'video' : 'image', data: dataUrl },
     time: Date.now(),
     replyTo: replyingTo ? { id: replyingTo.id, author: replyingTo.author, text: replyingTo.text } : null
@@ -1827,6 +1842,7 @@ async function sendMedia(file){
 
   if (socket && socket.connected){
     socket.emit('chat:message', { room: activeRoomId, message });
+    if (aiCaption) messageInput.value = '';
     clearReplyTarget();
     return;
   }
@@ -2356,14 +2372,14 @@ renderMessages = function() {
 
     let bodyBlock;
     if (m.media && m.media.data){
-      bodyBlock = m.media.type === 'video'
+      bodyBlock = (m.media.type === 'video'
         ? `<div class="media-note"><video controls preload="metadata" src="${safeSrc(m.media.data)}"></video></div>`
-        : `<div class="media-note"><img src="${safeSrc(m.media.data)}" alt="Shared image" loading="lazy"></div>`;
+        : `<div class="media-note"><img src="${safeSrc(m.media.data)}" alt="Shared image" loading="lazy"></div>`) + mediaCaption(m);
     } else if (m.audio && m.audio.data){
       bodyBlock = `<div class="voice-note">
            <audio controls preload="metadata" src="${safeSrc(m.audio.data)}"></audio>
            <span class="voice-note-duration">${formatDuration(m.audio.duration)}</span>
-         </div>`;
+         </div>` + mediaCaption(m);
     } else {
       // Highlight search match if active
       let displayText = escapeHTML(m.text);
