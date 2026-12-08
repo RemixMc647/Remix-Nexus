@@ -368,6 +368,10 @@ own coturn) to ICE_SERVERS below.
         <button type="button" id="rnAcceptBtn" class="rn-incoming-accept" title="Accept">✓</button>
       </div>
     `;
+    // Hidden by default. Relying on the stylesheet's off-screen slide-in
+    // position left the banner's buttons peeking out at the top of the
+    // screen on phones (notch / safe-area), even with no call ringing.
+    incomingBanner.style.display = 'none';
     document.body.appendChild(incomingBanner);
 
     remoteVideoEl = document.getElementById('rnRemoteVideo');
@@ -435,12 +439,15 @@ own coturn) to ICE_SERVERS below.
     document.getElementById('rnIncomingAvatar').textContent = avatar || '🎮';
     incomingText.textContent = text;
     document.getElementById('rnIncomingSub').textContent = sub || '';
+    incomingBanner.style.display = 'flex';
+    void incomingBanner.offsetWidth; // let the slide-in transition still play
     incomingBanner.classList.add('active');
   }
 
   function hideIncomingBanner() {
     if (!incomingBanner) return;
     incomingBanner.classList.remove('active');
+    incomingBanner.style.display = 'none';
   }
 
   let timerInterval = null;
