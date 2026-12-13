@@ -6,6 +6,7 @@
    ===================================================================== */
 (() => {
 'use strict';
+try { if ((navigator.deviceMemory && navigator.deviceMemory <= 4) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4)) document.documentElement.classList.add('lite'); } catch (e) {}
 
 const $  = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -671,6 +672,7 @@ $('#gift-list').addEventListener('click', e => {
 /* owner-only send form */
 const gform = $('#gift-form');
 function updatePreview() {
+  $$('.gift-opt', gform).forEach(o => o.classList.toggle('sel', o.querySelector('input').checked));
   const g = GIFTS[gform.elements.gift.value] || GIFTS.trophy;
   const to = gform.elements.recipient.value.trim().replace(/^@/, '') || 'a player';
   const msg = gform.elements.message.value.trim();
@@ -735,7 +737,7 @@ gform.addEventListener('submit', e => {
   .player[data-pf-uid]:hover b{color:#63e6f4}
   .rpf-modal{position:fixed;inset:0;z-index:9000;display:none;align-items:center;justify-content:center;padding:14px;background:rgba(6,5,16,.78);backdrop-filter:blur(6px)}
   .rpf-modal.open{display:flex}
-  .rpf-card{position:relative;width:100%;max-width:460px;max-height:calc(100dvh - 28px);overflow-y:auto;border-radius:20px;background:#130f26;border:1px solid rgba(167,139,250,.28);box-shadow:0 24px 70px rgba(0,0,0,.65);color:#e9e6ff;font-family:inherit}
+  .rpf-card{position:relative;width:100%;max-width:460px;max-height:calc(100vh - 28px);max-height:calc(100dvh - 28px);overflow-y:auto;border-radius:20px;background:#130f26;border:1px solid rgba(167,139,250,.28);box-shadow:0 24px 70px rgba(0,0,0,.65);color:#e9e6ff;font-family:inherit}
   .rpf-banner{height:88px;background:linear-gradient(135deg,hsl(var(--hue,260) 75% 42%),hsl(calc(var(--hue,260) + 60) 85% 55%))}
   .rpf-close{position:absolute;top:10px;right:10px;width:32px;height:32px;padding:0;border:0;border-radius:50%;background:rgba(0,0,0,.45);color:#fff;font-size:15px;cursor:pointer}
   .rpf-head{display:flex;align-items:flex-end;gap:12px;margin:-36px 18px 0}

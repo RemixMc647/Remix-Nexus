@@ -112,6 +112,7 @@ function statusText(c) {
 function roomName(id) { const r = (gameRooms().concat([{ id: 'lounge', name: 'Lounge' }])).find(x => x.id === id); return r ? r.name : id; }
 
 setInterval(() => {
+  if (document.hidden) return;
   document.querySelectorAll('[data-cd]').forEach(el => { const t = +el.dataset.cd; el.textContent = t ? fmt(t - Date.now()) : ''; });
 }, 1000);
 
@@ -434,7 +435,7 @@ function mountRealm() {
   box.innerHTML = `<div class="ar-head"><span>🏟 Live Arena</span><button class="ar-btn" id="arRealmNew">⚔ New duel</button></div><div class="ar-list"><div class="ar-empty">Loading…</div></div>`;
   panel.prepend(box);
   $('#arRealmNew').onclick = () => openCreate();
-  loadRealm(); setInterval(loadRealm, 15000);
+  loadRealm(); setInterval(() => { if (!document.hidden) loadRealm(); }, 15000);
 }
 
 /* ---------------- boot ---------------- */
