@@ -30,7 +30,7 @@ module.exports.init = function init(deps) {
     endsAt: Date,
     votingEndsAt: Date,
     tzOffset: { type: Number, default: 0 },
-    proofs: [{ userId: String, username: String, image: String, note: String, at: { type: Date, default: Date.now } }],
+    proofs: [{ userId: String, username: String, image: String, kind: { type: String, default: 'image' }, video: { type: String, default: '' }, poster: { type: String, default: '' }, videoPublicId: { type: String, default: '' }, videoDuration: { type: Number, default: 0 }, note: String, at: { type: Date, default: Date.now } }],
     votes: [{ userId: String, username: String, forUserId: String, at: { type: Date, default: Date.now } }],
     winnerId: { type: String, default: '' },
     winnerName: { type: String, default: '' },
@@ -64,7 +64,7 @@ module.exports.init = function init(deps) {
   }
   function full(c, meId) {
     const out = brief(c);
-    out.proofs = (c.proofs || []).map(p => ({ userId: p.userId, username: p.username, image: SAFE_IMG.test(String(p.image || '')) ? p.image : '', note: p.note, at: p.at }));
+    out.proofs = (c.proofs || []).map(p => ({ userId: p.userId, username: p.username, image: SAFE_IMG.test(String(p.image || '')) ? p.image : '', kind: p.kind === 'video' ? 'video' : 'image', video: (p.kind === 'video' && /^https:\/\/res\.cloudinary\.com\//.test(String(p.video || ''))) ? p.video : '', poster: (p.kind === 'video' && /^https:\/\/res\.cloudinary\.com\//.test(String(p.poster || ''))) ? p.poster : '', videoDuration: p.videoDuration || 0, note: p.note, at: p.at }));
     const mine = (c.votes || []).find(v => v.userId === meId);
     out.myVote = mine ? mine.forUserId : '';
     return out;
@@ -252,7 +252,28 @@ module.exports.init = function init(deps) {
     if (c.challenger.userId !== me && c.opponent.userId !== me) return res.status(403).json({ error: 'Only the two players can upload proof.' });
     if (c.status === 'live' && c.endsAt && c.endsAt.getTime() <= Date.now()) await advance(c);
     if (c.status !== 'judging') return res.status(400).json({ error: c.status === 'live' ? 'Proof opens when the timer ends.' : 'Proof is closed for this challenge.' });
-    const image = String((req.body || {}).image || '');
+    const vidId = String((req.body || {}).mediaPublicId || '');
+    if (vidId) {
+      if (!cldReady) return res.status(503).json({ error: 'Video proofs are not set up yet. Upload a screenshot instead.' });
+      if (!new RegExp('^arena-proof/' + String(c._id) + '-' + me + '-\\d+$').test(vidId)) return res.status(400).json({ error: 'That video does not belong to this challenge.' });
+      const info = await cldGet(vidId);
+      if (!info || !info.secure_url) return res.status(400).json({ error: 'We could not find that video. Please upload it again.' });
+      const secs = Number(info.duration) || 0;
+      if (secs > MAX_VIDEO_SECONDS + 1) { cldDelete([vidId]); return res.status(400).json({ error: 'Proof videos can be at most 1 minute long.' }); }
+      const prev = (c.proofs || []).find(p => p.userId === me && p.videoPublicId);
+      if (prev) cldDelete([prev.videoPublicId]);
+      const who2 = c.challenger.userId === me ? c.challenger : c.opponent;
+      const url = String(info.secure_url);
+      const proof = { userId: me, username: who2.username, kind: 'video', video: url, poster: url.replace(/\.[A-Za-z0-9]+$/, '.jpg'), videoPublicId: vidId, videoDuration: secs, note: clean((req.body || {}).note, 200), at: new Date() };
+      await Challenge.updateOne({ _id: c._id }, { $pull: { proofs: { userId: me } } });
+      await Challenge.updateOne({ _id: c._id }, { $push: { proofs: proof } });
+      const fresh = await Challenge.findById(c._id);
+      if (!fresh) return res.status(404).json({ error: 'Challenge not found.' });
+      await save(fresh, 'proof', fresh.proofs.length === 2 ? `📸 Both proofs are in for ${fresh.challenger.username} vs ${fresh.opponent.username}! Spectators — go vote.` : null);
+      return res.json({ challenge: full(fresh, me) });
+    }
+    
+const image = String((req.body || {}).image || '');
     if (!SAFE_IMG.test(image)) return res.status(400).json({ error: 'Upload a screenshot (JPG, PNG or WebP).' });
     if (image.length > MAX_PROOF_CHARS) return res.status(413).json({ error: 'Image is too big. Try a smaller screenshot.' });
     const who = c.challenger.userId === me ? c.challenger : c.opponent;
@@ -270,9 +291,11 @@ module.exports.init = function init(deps) {
     const forId = String((req.body || {}).forUserId || '');
     if (forId !== c.challenger.userId && forId !== c.opponent.userId) return res.status(400).json({ error: 'Pick one of the two players.' });
     const u = await User.findById(me).select('username');
-    c.votes = (c.votes || []).filter(v => v.userId !== me);
-    c.votes.push({ userId: me, username: u ? u.username : '', forUserId: forId, at: new Date() });
-    await save(c, 'vote', null);
+    await Challenge.updateOne({ _id: c._id }, { $pull: { votes: { userId: me } } });
+    await Challenge.updateOne({ _id: c._id }, { $push: { votes: { userId: me, username: u ? u.username : '', forUserId: forId, at: new Date() } } });
+    const fresh = await Challenge.findById(c._id).select('votes');
+    if (fresh) c.votes = fresh.votes;
+    emit(c, 'vote');
     res.json({ challenge: full(c, me) });
   });
 
@@ -286,7 +309,50 @@ module.exports.init = function init(deps) {
     res.json({ challenge: full(c, uid(req)) });
   });
 
-  // ---------- timers ----------
+  // ---------- video proofs (Cloudinary) ----------
+const crypto = require('crypto');
+const CLD_NAME = process.env.CLOUDINARY_CLOUD_NAME, CLD_KEY = process.env.CLOUDINARY_API_KEY, CLD_SECRET = process.env.CLOUDINARY_API_SECRET;
+const cldReady = !!(CLD_NAME && CLD_KEY && CLD_SECRET);
+const MAX_VIDEO_SECONDS = 60, PROOF_VIDEO_TTL_MS = 7 * 24 * 3600 * 1000;
+const cldHeaders = () => ({ Authorization: 'Basic ' + Buffer.from(CLD_KEY + ':' + CLD_SECRET).toString('base64') });
+function cldSign(params) {
+  const str = Object.keys(params).sort().map(k => k + '=' + params[k]).join('&');
+  return crypto.createHash('sha1').update(str + CLD_SECRET).digest('hex');
+}
+async function cldGet(id) {
+  try { const r = await fetch(`https://api.cloudinary.com/v1_1/${CLD_NAME}/resources/video/upload/${id}`, { headers: cldHeaders() }); return r.ok ? r.json() : null; }
+  catch (e) { return null; }
+}
+async function cldDelete(ids) {
+  if (!cldReady || !ids || !ids.length) return;
+  try {
+    const q = new URLSearchParams(); ids.forEach(i => q.append('public_ids[]', i)); q.append('invalidate', 'true');
+    await fetch(`https://api.cloudinary.com/v1_1/${CLD_NAME}/resources/video/upload?${q}`, { method: 'DELETE', headers: cldHeaders() });
+  } catch (e) { console.error('arena cloudinary delete', e.message); }
+}
+post('/api/arena/:id/proof-signature', ...guards, async (req, res) => {
+  const c = await load(req, res); if (!c) return;
+  const me = uid(req);
+  if (c.challenger.userId !== me && c.opponent.userId !== me) return res.status(403).json({ error: 'Only the two players can upload proof.' });
+  if (c.status === 'live' && c.endsAt && c.endsAt.getTime() <= Date.now()) await advance(c);
+  if (c.status !== 'judging') return res.status(400).json({ error: c.status === 'live' ? 'Proof opens when the timer ends.' : 'Proof is closed for this challenge.' });
+  if (!cldReady) return res.status(503).json({ error: 'Video proofs are not set up yet. Upload a screenshot instead.' });
+  const params = { public_id: 'arena-proof/' + c._id + '-' + me + '-' + Date.now(), tags: 'remix-arena-proof', timestamp: Math.floor(Date.now() / 1000) };
+  res.json({ cloudName: CLD_NAME, apiKey: CLD_KEY, timestamp: params.timestamp, tags: params.tags, publicId: params.public_id, signature: cldSign(params) });
+});
+async function cleanOldVideos() {
+  if (!cldReady || mongoose.connection.readyState !== 1) return;
+  try {
+    const old = await Challenge.find({ status: 'completed', updatedAt: { $lt: new Date(Date.now() - PROOF_VIDEO_TTL_MS) }, 'proofs.videoPublicId': { $exists: true, $nin: ['', null] } }).select('proofs.videoPublicId proofs.kind').limit(50);
+    for (const c of old) {
+      await cldDelete((c.proofs || []).map(p => p.videoPublicId).filter(Boolean));
+      await Challenge.updateOne({ _id: c._id }, { $set: { 'proofs.$[p].videoPublicId': '' } }, { arrayFilters: [{ 'p.kind': 'video' }] });
+    }
+  } catch (e) { console.error('arena video cleanup', e.message); }
+}
+setInterval(cleanOldVideos, 6 * 3600 * 1000); setTimeout(cleanOldVideos, 60000);
+
+// ---------- timers ----------
   function votingDeadline(c) {
     const ends = c.endsAt.getTime(), off = (c.tzOffset || 0) * 60000;
     const local = ends - off;
