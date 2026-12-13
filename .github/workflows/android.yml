@@ -22,7 +22,7 @@ jobs:
           java-version: 21
 
       - name: Install dependencies
-        run: npm ci
+        run: npm install --no-audit --no-fund
 
       # capacitor.config.json points webDir at "www"; the app loads the live
       # site, so a placeholder page is enough for the sync step.

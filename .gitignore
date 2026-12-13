@@ -1,4 +1,7 @@
 node_modules
 dist/
 .env
-downloads/.bak-fix
+downloads/
+
+.bak-fix/
+fix-calls.py
