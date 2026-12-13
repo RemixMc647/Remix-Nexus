@@ -153,7 +153,7 @@ module.exports.init = function init(deps) {
       if (view === 'active') q.status = { $in: ['pending', 'live', 'judging'] };
       else if (view === 'done') q.status = 'completed';
       else q.status = { $in: ['pending', 'live', 'judging', 'completed'] };
-      const list = await Challenge.find(q).sort({ updatedAt: -1 }).limit(Math.min(parseInt(req.query.limit, 10) || 20, 50));
+      const list = await Challenge.find(q).select('-proofs.image').sort({ updatedAt: -1 }).limit(Math.min(parseInt(req.query.limit, 10) || 20, 50));
       res.json({ challenges: list.map(brief) });
     } catch (e) { res.status(500).json({ error: 'Could not load challenges.' }); }
   });
@@ -166,7 +166,7 @@ module.exports.init = function init(deps) {
       const u = await User.findById(id).select('username avatar banned').lean();
       if (!u || u.banned) return res.status(404).json({ error: 'Player not found.' });
       const all = await Challenge.find({ $or: [{ 'challenger.userId': id }, { 'opponent.userId': id }] })
-        .sort({ updatedAt: -1 }).limit(200);
+        .select('-proofs.image').sort({ updatedAt: -1 }).limit(200);
       let wins = 0, losses = 0, draws = 0;
       all.forEach(c => {
         if (c.status !== 'completed') return;
@@ -308,7 +308,7 @@ module.exports.init = function init(deps) {
   async function sweep() {
     if (mongoose.connection.readyState !== 1) return;
     try {
-      const list = await Challenge.find({ status: { $in: ['pending', 'live', 'judging'] } });
+      const list = await Challenge.find({ status: { $in: ['pending', 'live', 'judging'] } }).select('-proofs.image');
       for (const c of list) await advance(c);
     } catch (e) { console.error('arena sweep', e.message); }
   }
