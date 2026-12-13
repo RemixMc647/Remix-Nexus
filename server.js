@@ -451,6 +451,7 @@ if (MONGODB_URI) {
   mongoose.connect(MONGODB_URI)
     .then(() => {
       console.log('✅ Connected to MongoDB');
+      User.collection.updateMany({ usernameLower: { $exists: false } }, [{ $set: { usernameLower: { $toLower: '$username' } } }]).catch(e => console.error('usernameLower backfill failed:', e.message));
 
       // ---- AUTO-CLEANUP: trims oldest messages when storage gets full ----
       // Only ever deletes from the message collections below — never touches
@@ -1024,7 +1025,7 @@ app.get('/api/realm/squads', dbGuard, async(req,res)=>{try{const squads=await Re
 app.post('/api/realm/squads', dbGuard, authMiddleware, banGuard, async(req,res)=>{try{const name=realmClean(req.body.name,60),game=realmClean(req.body.game,40);if(!name||!game)return res.status(400).json({error:'Squad name and game are required.'});const s=await RealmSquad.create({name,game,playersNeeded:Math.min(20,Math.max(1,Number(req.body.playersNeeded)||2)),activity:realmClean(req.body.activity,80),description:realmClean(req.body.description,500),creatorId:String(req.user.id),creatorName:realmClean(req.user.username,32)||'Player',room:realmSquadRoom(req.body.roomId)});realmAnnounceSquad(s);res.status(201).json({squad:s});}catch(e){res.status(500).json({error:'Could not create squad.'});}});
 app.post('/api/realm/squads/:id/join', dbGuard, authMiddleware, banGuard, async(req,res)=>{try{const s=await RealmSquad.findById(req.params.id);if(!s||s.status==='CLOSED')return res.status(404).json({error:'Squad not found or closed.'});if(s.status==='FULL')return res.status(409).json({error:'This squad is already full.'});const me=String(req.user.id);if(String(s.creatorId)===me)return res.status(400).json({error:'You created this squad.'});if((s.members||[]).some(m=>String(m.userId)===me))return res.status(409).json({error:'You are already in this squad.'});if(s.joinRequests.some(r=>String(r.userId)===me))return res.status(409).json({error:'You already requested to join.'});s.joinRequests.push({userId:me,username:realmClean(req.user.username,32)});await s.save();try{io.to('user:'+s.creatorId).emit('squad:request',{squadId:String(s._id),squad:s.name,username:realmClean(req.user.username,32)});}catch(e){}res.json({message:'Request sent! The squad creator will accept or decline it.'});}catch(e){res.status(500).json({error:'Could not request to join.'});}});
 // Creator accepts / declines a join request; members can leave.
-app.post('/api/realm/squads/:id/accept', dbGuard, authMiddleware, banGuard, async(req,res)=>{try{const s=await RealmSquad.findById(req.params.id);if(!s)return res.status(404).json({error:'Squad not found.'});if(String(s.creatorId)!==String(req.user.id))return res.status(403).json({error:'Only the squad creator can accept players.'});const uid=String(req.body.userId||'');const reqd=s.joinRequests.find(r=>String(r.userId)===uid);if(!reqd)return res.status(404).json({error:'That request no longer exists.'});if((s.members||[]).length>=s.playersNeeded)return res.status(409).json({error:'Your squad is already full.'});s.members.push({userId:uid,username:reqd.username});s.joinRequests=s.joinRequests.filter(r=>String(r.userId)!==uid);if(s.members.length>=s.playersNeeded)s.status='FULL';await s.save();try{io.to('user:'+uid).emit('squad:accepted',{squadId:String(s._id),squad:s.name});}catch(e){}realmAnnounceSquadJoin(s,reqd.username);res.json({message:reqd.username+' joined your squad.'});}catch(e){res.status(500).json({error:'Could not accept that player.'});}});
+app.post('/api/realm/squads/:id/accept', dbGuard, authMiddleware, banGuard, async(req,res)=>{try{const s=await RealmSquad.findById(req.params.id);if(!s)return res.status(404).json({error:'Squad not found.'});if(String(s.creatorId)!==String(req.user.id))return res.status(403).json({error:'Only the squad creator can accept players.'});const uid=String(req.body.userId||'');const reqd=s.joinRequests.find(r=>String(r.userId)===uid);if(!reqd)return res.status(404).json({error:'That request no longer exists.'});if((s.members||[]).length>=s.playersNeeded)return res.status(409).json({error:'Your squad is already full.'});const upd=await RealmSquad.findOneAndUpdate({_id:s._id,'members.userId':{$ne:uid},$expr:{$lt:[{$size:{$ifNull:['$members',[]]}},s.playersNeeded]}},{$push:{members:{userId:uid,username:reqd.username}},$pull:{joinRequests:{userId:uid}}},{new:true});if(!upd)return res.status(409).json({error:'That player is already in, or your squad is full.'});if(upd.members.length>=upd.playersNeeded){upd.status='FULL';await upd.save();}s.members=upd.members;try{io.to('user:'+uid).emit('squad:accepted',{squadId:String(s._id),squad:s.name});}catch(e){}realmAnnounceSquadJoin(s,reqd.username);res.json({message:reqd.username+' joined your squad.'});}catch(e){res.status(500).json({error:'Could not accept that player.'});}});
 app.post('/api/realm/squads/:id/decline', dbGuard, authMiddleware, banGuard, async(req,res)=>{try{const s=await RealmSquad.findById(req.params.id);if(!s)return res.status(404).json({error:'Squad not found.'});if(String(s.creatorId)!==String(req.user.id))return res.status(403).json({error:'Only the squad creator can decline requests.'});const uid=String(req.body.userId||'');s.joinRequests=s.joinRequests.filter(r=>String(r.userId)!==uid);await s.save();res.json({message:'Request declined.'});}catch(e){res.status(500).json({error:'Could not decline that request.'});}});
 app.post('/api/realm/squads/:id/leave', dbGuard, authMiddleware, banGuard, async(req,res)=>{try{const s=await RealmSquad.findById(req.params.id);if(!s)return res.status(404).json({error:'Squad not found.'});const me=String(req.user.id);s.members=(s.members||[]).filter(m=>String(m.userId)!==me);s.joinRequests=s.joinRequests.filter(r=>String(r.userId)!==me);if(s.status==='FULL'&&s.members.length<s.playersNeeded)s.status='OPEN';await s.save();res.json({message:'You left the squad.'});}catch(e){res.status(500).json({error:'Could not leave the squad.'});}});
 // ---- NEXUS REALM GIFTS ----
@@ -1032,11 +1033,11 @@ app.post('/api/realm/squads/:id/leave', dbGuard, authMiddleware, banGuard, async
 // i.e. RemixMc) can send gifts. Everyone else can only receive. The check is done HERE on the
 // server, so editing the web page cannot bypass it. Each gift is also emailed to the recipient
 // (through Resend) and sent as a phone notification.
-const GIFT_SENDER_EMAIL = String(process.env.GIFT_SENDER_EMAIL || 'adelabuaderemi02@gmail.com').trim().toLowerCase();
+const GIFT_SENDER_EMAIL = String(process.env.GIFT_SENDER_EMAIL || '').trim().toLowerCase();
 async function canSendRealmGifts(userId) {
   try {
     const u = await User.findById(userId).select('email banned');
-    return !!(u && !u.banned && String(u.email || '').trim().toLowerCase() === GIFT_SENDER_EMAIL);
+    return !!(GIFT_SENDER_EMAIL && u && !u.banned && String(u.email || '').trim().toLowerCase() === GIFT_SENDER_EMAIL);
   } catch (e) { return false; }
 }
 const GIFT_LABELS = { trophy: '🏆 Champion Trophy', crystal: '💎 Nexus Crystal', gg: '🎮 GG Token', heart: '💜 Respect', star: '⭐ Star Player' };
@@ -1134,7 +1135,7 @@ app.get('/api/realm/users/:id/profile', dbGuard, async (req, res) => {
     const u = await User.findById(id).select('username avatar banned').lean();
     if (!u || u.banned) return res.status(404).json({ error: 'Player not found.' });
     const rows = await RealmMatch.find({ status: { $ne: 'cancelled' }, $or: [{ challengerId: id }, { opponentId: id }] })
-      .sort({ createdAt: -1 }).limit(100).lean();
+      .sort({ createdAt: -1 }).limit(1000).lean();
     const viewer = realmOptionalUser(req);
     const [squadCount, worldCount] = await Promise.all([
       RealmSquad.countDocuments({ creatorId: id }),
@@ -1233,7 +1234,7 @@ app.post('/api/signup', signupLimiter, dbGuard, async (req, res) => {
     }
 
     const existingUser = await User.findOne({
-      $or: [{ email: email.toLowerCase() }, { username: username.trim() }]
+      $or: [{ email: email.toLowerCase() }, { username: username.trim() }, { usernameLower: username.trim().toLowerCase() }]
     });
 
     if (existingUser) {
@@ -1260,6 +1261,7 @@ app.post('/api/signup', signupLimiter, dbGuard, async (req, res) => {
 
   } catch (err) {
     console.error('Signup error:', err);
+    if (err && err.code === 11000) return res.status(409).json({ error: 'An account with that email or username already exists.' });
     res.status(500).json({ error: 'Something went wrong during signup.' });
   }
 });
