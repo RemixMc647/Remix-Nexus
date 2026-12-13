@@ -9,7 +9,7 @@
     "electron:start": "electron electron-main.js",
     "build:linux": "electron-builder --linux",
     "build:win": "electron-builder --win",
-    "bundle:build": "node scripts/build-bundle.js"
+    "bundle:build": "node build-bundle.js"
   },
   "engines": {
     "node": ">=20.0.0"
