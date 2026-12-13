@@ -292,7 +292,7 @@ function matchCard(m, i) {
   if (!me && st === 'open') actions += `<a class="btn btn-primary" href="./Login.html">Log in to accept</a>`;
   if (isPlayer && st !== 'cancelled') actions += `<button class="btn btn-ghost" data-act="evidence" data-id="${esc(m._id)}">📎 Evidence</button>`;
   if (isPlayer && (st === 'accepted' || st === 'disputed')) actions += `<button class="btn btn-ghost" data-act="winner" data-id="${esc(m._id)}">🏆 Propose winner</button>`;
-  if (mine.challenger && (st === 'open' || st === 'accepted')) actions += `<button class="btn btn-danger" data-act="cancel" data-id="${esc(m._id)}">Cancel</button>`;
+  if (mine.challenger && st === 'open') actions += `<button class="btn btn-danger" data-act="cancel" data-id="${esc(m._id)}">Cancel</button>`;
   actions += `<button class="btn btn-ghost" data-act="copy" data-id="${esc(m._id)}">🔗 Share</button>`;
   return `<article class="item-card" data-id="${esc(m._id)}" style="--i:${Math.min(i, 8)}">
     <div class="item-top"><span class="game-chip">🎮 ${esc(m.game)} · ${esc(m.matchType || 'Challenge')}</span><span class="tag s-${esc(st)}">${esc(STATUS[st] || st.toUpperCase())}</span></div>
