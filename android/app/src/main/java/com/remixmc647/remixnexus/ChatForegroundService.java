@@ -7,10 +7,13 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
@@ -80,7 +83,11 @@ public class ChatForegroundService extends Service {
 
         if (ACTION_DECLINE_CALL.equals(intent.getAction())) {
             emitCallDecline(intent.getStringExtra(EXTRA_TO_USER_ID), intent.getStringExtra(EXTRA_CALL_ID));
-            if (socket == null) { stopSelf(startId); return START_NOT_STICKY; }
+            if (socket == null) {
+                // app was closed: short-lived socket sends the decline, then we stop
+                new Handler(Looper.getMainLooper()).postDelayed(() -> { if (socket == null) stopSelf(); }, 12000);
+                return START_NOT_STICKY;
+            }
             return START_STICKY;
         }
 
@@ -88,6 +95,10 @@ public class ChatForegroundService extends Service {
         String token = intent.getStringExtra(EXTRA_TOKEN);
         myUserId = intent.getStringExtra(EXTRA_USER_ID);
         String roomsJson = intent.getStringExtra(EXTRA_ROOMS);
+        if (backendUrl != null && token != null) {
+            getSharedPreferences("remix_native", MODE_PRIVATE).edit()
+                    .putString("backendUrl", backendUrl).putString("token", token).apply();
+        }
 
         // Android 14+ requires the foreground service TYPE (declared in the manifest too)
         Notification n = buildStatusNotification("Connecting…");
@@ -111,9 +122,38 @@ public class ChatForegroundService extends Service {
                 payload.put("callId", callId);
                 socket.emit("call:decline", payload);
             } catch (JSONException ignored) { }
+        } else {
+            sendDeclineViaTempSocket(toUserId, callId);
         }
         NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager != null) manager.cancel(callId.hashCode());
+    }
+
+    /** App/service was closed (call came in by FCM): connect briefly, tell the server we declined, disconnect. */
+    private void sendDeclineViaTempSocket(String toUserId, String callId) {
+        SharedPreferences p = getSharedPreferences("remix_native", MODE_PRIVATE);
+        String url = p.getString("backendUrl", CallNotifier.DEFAULT_BASE_URL);
+        String token = p.getString("token", null);
+        if (token == null || toUserId == null || callId == null) return;
+        try {
+            IO.Options o = new IO.Options();
+            o.forceNew = true;
+            o.reconnection = false;
+            Map<String, String> a = new HashMap<>();
+            a.put("token", token);
+            o.auth = a;
+            final Socket s = IO.socket(url, o);
+            final JSONObject payload = new JSONObject();
+            payload.put("toUserId", toUserId);
+            payload.put("callId", callId);
+            final Handler h = new Handler(Looper.getMainLooper());
+            s.on(Socket.EVENT_CONNECT, args -> {
+                s.emit("call:decline", payload);
+                h.postDelayed(() -> { s.off(); s.disconnect(); }, 1500);
+            });
+            s.connect();
+            h.postDelayed(() -> { s.off(); s.disconnect(); }, 10000); // safety net
+        } catch (Exception ignored) { }
     }
 
     private void connectSocket(String backendUrl, String token, String roomsJson) {
@@ -258,13 +298,7 @@ public class ChatForegroundService extends Service {
         messages.setDescription("Alerts for new chat messages");
         manager.createNotificationChannel(messages);
 
-        NotificationChannel calls = new NotificationChannel(
-                CHANNEL_ID_CALLS, "Incoming calls", NotificationManager.IMPORTANCE_HIGH);
-        calls.setDescription("Alerts for incoming voice/video calls");
-        calls.setBypassDnd(true);
-        calls.enableVibration(true);
-        calls.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-        manager.createNotificationChannel(calls);
+        // (calls channel lives in CallNotifier)
     }
 
     private Notification buildStatusNotification(String statusText) {

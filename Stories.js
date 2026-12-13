@@ -10,7 +10,7 @@ Discord layout + WhatsApp Status list + Snapchat wall / viewer.
    double-tap to like, ← → / Space / Esc on desktop.
 ==============================*/
 
-const API_BASE = "https://remix-nexus-bgz9.onrender.com";
+const API_BASE = "https://remix-nexus-tygt.onrender.com";
 
 if (!window.AUTH || !AUTH.isLoggedIn || !AUTH.isLoggedIn()) {
   alert('Please log in to view and post stories.');

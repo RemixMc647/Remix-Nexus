@@ -166,4 +166,40 @@ What this file does:
   }
 
   initPush();
+
+  /* ---------- 3. IN-CALL NATIVE HELPERS (mic service, speaker button, proximity) ---------- */
+  const CN = Cap.Plugins && Cap.Plugins.ChatNotifications;
+  let nativeCallActive = false;
+  let speakerOn = false;
+
+  function ensureSpeakerBtn() {
+    const controls = document.querySelector('#rnCallOverlay .rn-call-controls');
+    if (!controls || document.getElementById('rnSpeakerBtn')) return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.id = 'rnSpeakerBtn';
+    b.className = 'rn-call-btn';
+    b.title = 'Speaker';
+    b.textContent = speakerOn ? '\uD83D\uDD0A' : '\uD83D\uDD08';
+    b.addEventListener('click', () => {
+      speakerOn = !speakerOn;
+      b.textContent = speakerOn ? '\uD83D\uDD0A' : '\uD83D\uDD08';
+      if (CN && CN.setSpeaker) Promise.resolve(CN.setSpeaker({ on: speakerOn })).catch(() => {});
+    });
+    controls.insertBefore(b, document.getElementById('rnHangupBtn'));
+  }
+
+  setInterval(() => {
+    const busy = !!(window.RemixCalls && window.RemixCalls.isBusy && window.RemixCalls.isBusy());
+    if (busy !== nativeCallActive) {
+      nativeCallActive = busy;
+      const cam = document.getElementById('rnCameraBtn');
+      const video = !!(cam && cam.style.display !== 'none');
+      speakerOn = busy && video;
+      const sb = document.getElementById('rnSpeakerBtn');
+      if (sb) sb.textContent = speakerOn ? '\uD83D\uDD0A' : '\uD83D\uDD08';
+      if (CN && CN.setCallActive) Promise.resolve(CN.setCallActive({ active: busy, video })).catch(() => {});
+    }
+    if (busy) ensureSpeakerBtn();
+  }, 700);
 })();

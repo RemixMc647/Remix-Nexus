@@ -14,7 +14,7 @@ Optional: window.NexusProfileOptions = { onMessage({uid,name,avatar}) }
 'use strict';
 if (window.NexusProfile) return;
 
-const BASE = String((typeof BACKEND_URL !== 'undefined' && BACKEND_URL) || 'https://remix-nexus-bgz9.onrender.com').replace(/\/+$/, '');
+const BASE = String((typeof BACKEND_URL !== 'undefined' && BACKEND_URL) || 'https://remix-nexus-tygt.onrender.com').replace(/\/+$/, '');
 const tok = () => { try { return window.AUTH && AUTH.getToken ? AUTH.getToken() : null; } catch (e) { return null; } };
 const myId = () => { try { const u = window.AUTH && AUTH.getUser ? AUTH.getUser() : null; return u && u.id ? String(u.id) : ''; } catch (e) { return ''; } };
 const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

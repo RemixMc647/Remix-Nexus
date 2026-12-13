@@ -6,7 +6,7 @@ calls is protected server-side by adminGuard, so even if someone
 reaches this page directly, the API itself refuses non-owner requests.
 ==============================*/
 
-const API_BASE = "https://remix-nexus-bgz9.onrender.com";
+const API_BASE = "https://remix-nexus-tygt.onrender.com";
 
 let allUsers = [];
 let allReports = [];

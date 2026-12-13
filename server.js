@@ -84,6 +84,7 @@ if (initializeApp && cert && process.env.FIREBASE_SERVICE_ACCOUNT) {
 }
 
 const app = express();
+require('./turn-route')(app); // TURN credentials endpoint
 
 // ---- CONFIG ----
 const PORT = process.env.PORT || 3000;
@@ -2705,7 +2706,7 @@ function extractImage(itemXml) {
 
 async function fetchGamingNewsFromFeed(feedUrl) {
   const response = await fetch(feedUrl, {
-    headers: { 'User-Agent': 'Mozilla/5.0 (compatible; RemixNexusBot/1.0; +https://remix-nexus-bgz9.onrender.com)' }
+    headers: { 'User-Agent': 'Mozilla/5.0 (compatible; RemixNexusBot/1.0; +https://remix-nexus-tygt.onrender.com)' }
   });
   if (!response.ok) throw new Error(`Feed responded with HTTP ${response.status}`);
   const xml = await response.text();

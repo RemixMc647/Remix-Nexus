@@ -7,7 +7,9 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.media.AudioManager;
 import android.os.Build;
+import android.os.PowerManager;
 import android.provider.Settings;
 
 import androidx.core.app.ActivityCompat;
@@ -86,10 +88,83 @@ public class ChatNotificationPlugin extends Plugin {
         } catch (Exception ignored) { }
     }
 
+    // ---- in-call helpers (called from call-native.js) ----
+    private PowerManager.WakeLock proximityLock;
+    private boolean speakerOn = false;
+    private boolean callVideo = false;
+
+    @PluginMethod
+    public void setCallActive(PluginCall call) {
+        Boolean a = call.getBoolean("active", false);
+        Boolean v = call.getBoolean("video", false);
+        boolean active = a != null && a;
+        callVideo = v != null && v;
+        Context c = getContext();
+        Intent svc = new Intent(c, CallAudioService.class);
+        AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+        try {
+            if (active) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) c.startForegroundService(svc);
+                else c.startService(svc);
+                if (am != null) am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+                speakerOn = callVideo; // video calls start on the loudspeaker, voice calls on the earpiece
+                applyAudioRoute();
+            } else {
+                c.stopService(svc);
+                if (am != null) { am.setSpeakerphoneOn(false); am.setMode(AudioManager.MODE_NORMAL); }
+                speakerOn = false;
+                releaseProximity();
+            }
+        } catch (Exception e) {
+            call.reject("setCallActive failed: " + e.getMessage());
+            return;
+        }
+        JSObject r = new JSObject();
+        r.put("active", active);
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void setSpeaker(PluginCall call) {
+        Boolean on = call.getBoolean("on", false);
+        speakerOn = on != null && on;
+        applyAudioRoute();
+        JSObject r = new JSObject();
+        r.put("on", speakerOn);
+        call.resolve(r);
+    }
+
+    private void applyAudioRoute() {
+        AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+        if (am != null) am.setSpeakerphoneOn(speakerOn);
+        // screen turns off next to your ear (earpiece voice calls only)
+        if (!speakerOn && !callVideo) acquireProximity(); else releaseProximity();
+    }
+
+    private void acquireProximity() {
+        try {
+            PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
+            if (pm == null || !pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) return;
+            if (proximityLock == null) {
+                proximityLock = pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "remixnexus:proximity");
+            }
+            if (!proximityLock.isHeld()) proximityLock.acquire(4 * 60 * 60 * 1000L);
+        } catch (Exception ignored) { }
+    }
+
+    private void releaseProximity() {
+        try {
+            if (proximityLock != null && proximityLock.isHeld()) proximityLock.release();
+        } catch (Exception ignored) { }
+    }
+
     @PluginMethod
     public void stop(PluginCall call) {
         Intent intent = new Intent(getContext(), ChatForegroundService.class);
         getContext().stopService(intent);
+        try { getContext().stopService(new Intent(getContext(), CallAudioService.class)); } catch (Exception ignored) { }
+        getContext().getSharedPreferences("remix_native", Context.MODE_PRIVATE).edit()
+                .remove("token").remove("backendUrl").apply(); // logged out: forget credentials
 
         JSObject result = new JSObject();
         result.put("stopped", true);

@@ -14,20 +14,33 @@ own coturn) to ICE_SERVERS below.
 ==============================*/
 
 (function () {
-  const ICE_SERVERS = [
+  // TURN credentials are fetched from the server (/api/turn-credentials) so they
+  // are never hard-coded in this public file. STUN-only until they arrive.
+  const BASE_STUN = [
     { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun.relay.metered.ca:80' },
-    { urls: 'turn:global.relay.metered.ca:80', username: 'bdb075382d6df379c55ef888', credential: '7xzC1Hi9hgPQZFRm' },
-    { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username: 'bdb075382d6df379c55ef888', credential: '7xzC1Hi9hgPQZFRm' },
-    { urls: 'turn:global.relay.metered.ca:443', username: 'bdb075382d6df379c55ef888', credential: '7xzC1Hi9hgPQZFRm' },
-    { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username: 'bdb075382d6df379c55ef888', credential: '7xzC1Hi9hgPQZFRm' }
-    // TURN credentials above are from your Metered dashboard (project
-    // "remix-nexus"). The 80/tcp/443/turns variants aren't redundant —
-    // they're fallbacks so a call can still get through on networks that
-    // block plain UDP or non-standard ports (many corporate/school wifi
-    // setups only allow 80/443). Keep all four TURN entries.
+    { urls: 'stun:stun1.l.google.com:19302' }
   ];
+  let ICE_SERVERS = BASE_STUN.slice();
+  let turnLoaded = false;
+  async function loadIceServers() {
+    try {
+      const auth = window.AUTH && AUTH.getToken ? AUTH.getToken() : null;
+      if (!auth) return; // not logged in yet - retried below
+      const res = await fetch(window.location.origin + '/api/turn-credentials', {
+        headers: { Authorization: 'Bearer ' + auth },
+        cache: 'no-store'
+      });
+      if (!res.ok) return;
+      const list = await res.json();
+      if (Array.isArray(list) && list.length) {
+        ICE_SERVERS = BASE_STUN.concat(list);
+        turnLoaded = true;
+      }
+    } catch (e) { console.warn('[calls] could not load TURN credentials', e); }
+  }
+  loadIceServers();
+  setInterval(() => { if (!turnLoaded) loadIceServers(); }, 5000);   // retry until logged in
+  setInterval(loadIceServers, 20 * 60 * 1000);                       // refresh credentials
 
   let socket = null;
   let ctx = { getMyUserId: () => null, getMyUsername: () => 'You', getMyAvatar: () => '🎮' };
@@ -1059,7 +1072,19 @@ own coturn) to ICE_SERVERS below.
   function makeRoomPeer(peerUserId, peerEntry) {
     const pc = makePeerConnection(
       (candidate) => socket.emit('roomcall:signal', { room: roomCall.room, callId: roomCall.callId, toUserId: peerUserId, data: { kind: 'candidate', candidate } }),
-      (stream) => { peerEntry.stream = stream; renderRoomRemote(); }
+      (stream) => { peerEntry.stream = stream; renderRoomRemote(); },
+      () => {
+        console.warn('[calls] room peer failed');
+        try { peerEntry.pc && peerEntry.pc.close(); } catch (e) {}
+        removePeerTile(peerEntry);
+        if (!roomCall) return;
+        roomCall.peers.forEach((v, k) => { if (v === peerEntry) roomCall.peers.delete(k); });
+        renderRoomRemote();
+        if (roomCall.peers.size === 0) {
+          alert("Couldn't connect to the call. Check your connection and try again.");
+          leaveRoomCallLocally(true);
+        }
+      }
     );
     roomCall.localStream.getTracks().forEach(track => pc.addTrack(track, roomCall.localStream));
     return pc;
@@ -1199,7 +1224,19 @@ own coturn) to ICE_SERVERS below.
   function makeGroupPeer(peerUserId, peerEntry) {
     const pc = makePeerConnection(
       (candidate) => socket.emit('groupcall:signal', { callId: groupCall.callId, toUserId: peerUserId, data: { kind: 'candidate', candidate } }),
-      (stream) => { peerEntry.stream = stream; renderGroupRemote(); }
+      (stream) => { peerEntry.stream = stream; renderGroupRemote(); },
+      () => {
+        console.warn('[calls] group peer failed');
+        try { peerEntry.pc && peerEntry.pc.close(); } catch (e) {}
+        removePeerTile(peerEntry);
+        if (!groupCall) return;
+        groupCall.peers.forEach((v, k) => { if (v === peerEntry) groupCall.peers.delete(k); });
+        renderGroupRemote();
+        if (groupCall.peers.size === 0) {
+          alert("Couldn't connect to the call. Check your connection and try again.");
+          leaveGroupCallLocally(true);
+        }
+      }
     );
     groupCall.localStream.getTracks().forEach(track => pc.addTrack(track, groupCall.localStream));
     return pc;

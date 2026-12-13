@@ -8,7 +8,7 @@ rooms.js loaded before it (Chat.html already has it; add it to NexusRealm.html).
 'use strict';
 if (window.__nexusArena) return; window.__nexusArena = true;
 
-const BASE = String((typeof BACKEND_URL !== 'undefined' && BACKEND_URL) || 'https://remix-nexus-bgz9.onrender.com').replace(/\/+$/, '');
+const BASE = String((typeof BACKEND_URL !== 'undefined' && BACKEND_URL) || 'https://remix-nexus-tygt.onrender.com').replace(/\/+$/, '');
 const $ = (s, r = document) => r.querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const tok = () => { try { return window.AUTH && AUTH.getToken ? AUTH.getToken() : null; } catch (e) { return null; } };

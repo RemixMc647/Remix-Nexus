@@ -14,7 +14,7 @@
 
   /* ---------- small helpers ---------- */
   function apiBase() {
-    try { return API_BASE; } catch (e) { return 'https://remix-nexus-bgz9.onrender.com'; }
+    try { return API_BASE; } catch (e) { return 'https://remix-nexus-tygt.onrender.com'; }
   }
   function token() {
     return window.AUTH && AUTH.getToken ? AUTH.getToken() : null;

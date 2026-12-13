@@ -3,9 +3,9 @@ REMIX-NEXUS — CHAT LOGIC
 Talks to the Express + Socket.io server hosted on Railway.
 ==============================*/
 
-const API_BASE = "https://remix-nexus-bgz9.onrender.com";
+const API_BASE = "https://remix-nexus-tygt.onrender.com";
 
-const socket = io("https://remix-nexus-bgz9.onrender.com", {
+const socket = io("https://remix-nexus-tygt.onrender.com", {
   auth: {
     token: window.AUTH ? AUTH.getToken() : null,
     // Origin sniffing alone can't reliably tell the app apart from the

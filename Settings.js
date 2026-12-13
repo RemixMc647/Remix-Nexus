@@ -30,7 +30,7 @@ function paintProfileBanner(src) {
 (async () => {
   if (!window.AUTH || !AUTH.isLoggedIn || !AUTH.isLoggedIn()) return;
   try {
-    const res = await fetch('https://remix-nexus-bgz9.onrender.com/api/me', {
+    const res = await fetch('https://remix-nexus-tygt.onrender.com/api/me', {
       headers: { Authorization: 'Bearer ' + AUTH.getToken() }
     });
     const data = await res.json();
@@ -71,7 +71,7 @@ document.getElementById('clearChats').onclick = async () => {
   clearBtn.style.opacity = '0.6';
 
   try {
-    const res = await fetch('https://remix-nexus-bgz9.onrender.com/api/me/chats', {
+    const res = await fetch('https://remix-nexus-tygt.onrender.com/api/me/chats', {
       method: 'DELETE',
       headers: {
         Authorization: 'Bearer ' + AUTH.getToken()

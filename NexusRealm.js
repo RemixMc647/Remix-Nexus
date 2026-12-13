@@ -9,7 +9,7 @@
 
 const $  = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
-const API = String((typeof BACKEND_URL !== 'undefined' && BACKEND_URL) || 'https://remix-nexus-bgz9.onrender.com').replace(/\/+$/, '');
+const API = String((typeof BACKEND_URL !== 'undefined' && BACKEND_URL) || 'https://remix-nexus-tygt.onrender.com').replace(/\/+$/, '');
 const REDUCED = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const GIFTS = {
