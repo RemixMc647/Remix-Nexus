@@ -9,6 +9,7 @@
 require('dotenv').config(); 
 
 const express = require('express');
+const compression = require('compression');
 const http = require('http');
 const path = require('path');
 const { Server } = require('socket.io');
@@ -172,6 +173,7 @@ if (!JWT_SECRET) {
 }
 
 // ---- MIDDLEWARE ----
+app.use(compression());
 app.use(express.json({ limit: '20mb' }));
 const allowedOrigins = [
   process.env.FRONTEND_ORIGIN,   // your real website (keep using env var if you already had one)
@@ -219,12 +221,20 @@ app.use(cors({
       callback(new Error('Not allowed by CORS'));
     }
   },
-  credentials: true
+  credentials: true,
+  maxAge: 86400 // browsers remember the CORS check for a day instead of re-asking before every request
 }));
 
 // ---- STATIC FRONT-END ----
 const PUBLIC_DIR = __dirname;
-app.use(express.static(PUBLIC_DIR));
+app.use(express.static(PUBLIC_DIR, {
+  setHeaders(res, filePath) {
+    // Images, video and icons rarely change: keep them for a week. Pages, scripts and styles are
+    // re-checked each time (a quick 304 when unchanged) so updates still show up right away.
+    if (/\.(png|jpe?g|webp|gif|ico|mp4|woff2?)$/i.test(filePath)) res.setHeader('Cache-Control', 'public, max-age=604800');
+    else res.setHeader('Cache-Control', 'no-cache');
+  }
+}));
 
 // ---- APP DOWNLOADS (Android / Windows / Linux) ----
 // Each platform gets a stable link (/download/app, /download/windows,
