@@ -52,8 +52,13 @@ const AUTH = {
       });
 
       if (!res.ok) {
-        this.logout();
-        return null;
+        // Only a real "invalid login" answer should sign the user out.
+        // Server errors (502/503 while Render wakes up, 429, etc.) keep the saved session.
+        if (res.status === 401 || res.status === 404) {
+          this.logout();
+          return null;
+        }
+        return this.getUser();
       }
 
       const data = await res.json();
