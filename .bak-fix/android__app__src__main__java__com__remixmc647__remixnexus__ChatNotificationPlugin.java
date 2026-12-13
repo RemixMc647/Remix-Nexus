@@ -1,9 +1,14 @@
 package com.remixmc647.remixnexus;
 
 import android.Manifest;
+import android.app.NotificationManager;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
+import android.provider.Settings;
 
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -15,20 +20,9 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 /**
- * JS-facing bridge for ChatForegroundService. Call from the web app right
- * after login (and again whenever the room list changes) to keep chat
- * notifications flowing while the app is backgrounded or the screen is off.
- *
- * JS usage:
- *   const { ChatNotifications } = Capacitor.Plugins;
- *   await ChatNotifications.start({
- *     backendUrl: BACKEND_URL,
- *     token: AUTH.getToken(),
- *     userId: AUTH.getUser().id,
- *     rooms: DEFAULT_ROOMS.map(r => r.id)
- *   });
- *   // on logout:
- *   await ChatNotifications.stop();
+ * JS bridge for ChatForegroundService (see chat-notifications.js).
+ *   ChatNotifications.start({ backendUrl, token, userId, rooms })
+ *   ChatNotifications.stop()
  */
 @CapacitorPlugin(name = "ChatNotifications")
 public class ChatNotificationPlugin extends Plugin {
@@ -46,18 +40,19 @@ public class ChatNotificationPlugin extends Plugin {
             return;
         }
 
-        // Android 13+ requires runtime permission to show any notification
-        // at all, including the required foreground-service status one.
+        // Android 13+: runtime permission to show any notification
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(getContext(), Manifest.permission.POST_NOTIFICATIONS)
                     != PackageManager.PERMISSION_GRANTED) {
                 ActivityCompat.requestPermissions(
-                    getActivity(),
-                    new String[]{ Manifest.permission.POST_NOTIFICATIONS },
-                    NOTIFICATION_PERMISSION_REQUEST_CODE
-                );
+                        getActivity(),
+                        new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                        NOTIFICATION_PERMISSION_REQUEST_CODE);
             }
         }
+
+        // Android 14+: full-screen call screens need the user's OK (once)
+        askForFullScreenIntentOnce();
 
         Intent intent = new Intent(getContext(), ChatForegroundService.class);
         intent.putExtra(ChatForegroundService.EXTRA_BACKEND_URL, backendUrl);
@@ -74,6 +69,21 @@ public class ChatNotificationPlugin extends Plugin {
         JSObject result = new JSObject();
         result.put("started", true);
         call.resolve(result);
+    }
+
+    private void askForFullScreenIntentOnce() {
+        if (Build.VERSION.SDK_INT < 34) return;
+        try {
+            NotificationManager nm = (NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null || nm.canUseFullScreenIntent()) return;
+            SharedPreferences p = getContext().getSharedPreferences("remix_native", Context.MODE_PRIVATE);
+            if (p.getBoolean("asked_fullscreen", false)) return;
+            p.edit().putBoolean("asked_fullscreen", true).apply();
+            Intent s = new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                    Uri.parse("package:" + getContext().getPackageName()));
+            s.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(s);
+        } catch (Exception ignored) { }
     }
 
     @PluginMethod
