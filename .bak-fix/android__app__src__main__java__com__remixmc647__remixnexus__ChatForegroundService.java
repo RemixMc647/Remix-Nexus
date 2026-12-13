@@ -7,6 +7,8 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
 
@@ -27,33 +29,23 @@ import io.socket.client.Socket;
 import io.socket.emitter.Emitter;
 
 /**
- * Keeps a Socket.io connection alive while the app is backgrounded so that
- * chat notifications keep arriving without Firebase/FCM. Runs as a
- * foreground service (required by Android for any long-running background
- * work), which means Android requires a persistent, low-priority
- * notification to stay visible the whole time this service is alive.
- *
- * Also listens for incoming call signaling ("call:incoming") and launches
- * a full-screen call notification via IncomingCallActivity, WhatsApp-style,
- * even when the device is locked.
- *
- * Started/stopped from JS via ChatNotificationPlugin.
+ * Keeps a Socket.io connection alive in the background for chat + call
+ * notifications. Call notifications open MainActivity DIRECTLY through an
+ * activity PendingIntent (no service/receiver in between), which is what
+ * Android 12+ requires for a tap to be allowed to open the app.
  */
 public class ChatForegroundService extends Service {
 
     public static final String CHANNEL_ID_STATUS = "chat_service_status";
     public static final String CHANNEL_ID_MESSAGES = "chat_messages";
-    public static final String CHANNEL_ID_CALLS = "incoming_calls";
+    public static final String CHANNEL_ID_CALLS = "incoming_calls_v2";
     private static final int STATUS_NOTIFICATION_ID = 1001;
 
-    // Intent extras used when starting this service
     public static final String EXTRA_BACKEND_URL = "backendUrl";
     public static final String EXTRA_TOKEN = "token";
     public static final String EXTRA_USER_ID = "userId";
-    public static final String EXTRA_ROOMS = "rooms"; // JSON array of room id strings
+    public static final String EXTRA_ROOMS = "rooms";
 
-    // Used when IncomingCallActivity declines a call natively, without the
-    // webview/JS layer needing to be running.
     public static final String ACTION_DECLINE_CALL = "com.remixmc647.remixnexus.ACTION_DECLINE_CALL";
     public static final String EXTRA_CALL_ID = "callId";
     public static final String EXTRA_TO_USER_ID = "toUserId";
@@ -61,6 +53,20 @@ public class ChatForegroundService extends Service {
     private Socket socket;
     private String myUserId;
     private int notificationIdCounter = 2000;
+
+    /** remixnexus://call?... deep link that call-native.js turns into the Accept/Decline screen (or auto-accepts). */
+    public static Intent buildCallIntent(Context ctx, String callId, String callerName, String callType, boolean accept) {
+        Uri uri = new Uri.Builder()
+                .scheme("remixnexus").authority("call")
+                .appendQueryParameter("callId", callId == null ? "" : callId)
+                .appendQueryParameter("callerName", callerName == null ? "" : callerName)
+                .appendQueryParameter("callType", callType == null ? "voice" : callType)
+                .appendQueryParameter("accept", accept ? "1" : "0")
+                .build();
+        Intent i = new Intent(Intent.ACTION_VIEW, uri, ctx, MainActivity.class);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return i;
+    }
 
     @Override
     public void onCreate() {
@@ -74,7 +80,8 @@ public class ChatForegroundService extends Service {
 
         if (ACTION_DECLINE_CALL.equals(intent.getAction())) {
             emitCallDecline(intent.getStringExtra(EXTRA_TO_USER_ID), intent.getStringExtra(EXTRA_CALL_ID));
-            return START_NOT_STICKY;
+            if (socket == null) { stopSelf(startId); return START_NOT_STICKY; }
+            return START_STICKY;
         }
 
         String backendUrl = intent.getStringExtra(EXTRA_BACKEND_URL);
@@ -82,29 +89,29 @@ public class ChatForegroundService extends Service {
         myUserId = intent.getStringExtra(EXTRA_USER_ID);
         String roomsJson = intent.getStringExtra(EXTRA_ROOMS);
 
-        startForeground(STATUS_NOTIFICATION_ID, buildStatusNotification("Connecting…"));
+        // Android 14+ requires the foreground service TYPE (declared in the manifest too)
+        Notification n = buildStatusNotification("Connecting…");
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(STATUS_NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        } else {
+            startForeground(STATUS_NOTIFICATION_ID, n);
+        }
+        if (socket != null) { socket.off(); socket.disconnect(); socket = null; } // no duplicate connections
         connectSocket(backendUrl, token, roomsJson);
 
-        // START_STICKY: if Android kills this service to reclaim memory, it
-        // will try to restart it automatically (with a null Intent), rather
-        // than leaving chat silently disconnected.
         return START_STICKY;
     }
 
-    /**
-     * Called when the user taps Decline on IncomingCallActivity. Emits
-     * "call:decline" over the socket already held by this service — works
-     * even if the app's webview/JS layer isn't currently running.
-     */
     private void emitCallDecline(String toUserId, String callId) {
-        if (socket == null || toUserId == null || callId == null) return;
-        try {
-            JSONObject payload = new JSONObject();
-            payload.put("toUserId", toUserId);
-            payload.put("callId", callId);
-            socket.emit("call:decline", payload);
-        } catch (JSONException ignored) { }
-
+        if (callId == null) return;
+        if (socket != null && toUserId != null) {
+            try {
+                JSONObject payload = new JSONObject();
+                payload.put("toUserId", toUserId);
+                payload.put("callId", callId);
+                socket.emit("call:decline", payload);
+            } catch (JSONException ignored) { }
+        }
         NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager != null) manager.cancel(callId.hashCode());
     }
@@ -126,13 +133,13 @@ public class ChatForegroundService extends Service {
                 updateStatusNotification("Live — listening for messages");
                 subscribeToRooms(roomsJson);
             });
-
             socket.on(Socket.EVENT_DISCONNECT, args -> updateStatusNotification("Reconnecting…"));
             socket.on(Socket.EVENT_CONNECT_ERROR, args -> updateStatusNotification("Connection error — retrying…"));
 
             socket.on("chat:message", handleIncomingMessage);
             socket.on("call:invite", handleIncomingCall);
             socket.on("call:ended", handleCallEnded);
+            socket.on("call:cancelled", handleCallEnded);
 
             socket.connect();
         } catch (URISyntaxException e) {
@@ -159,7 +166,6 @@ public class ChatForegroundService extends Service {
             if (message == null) return;
 
             String authorId = message.optString("authorId", null);
-            // Don't notify the sender about their own message.
             if (myUserId != null && authorId != null && authorId.equals(myUserId)) return;
 
             String author = message.optString("author", "Someone");
@@ -175,33 +181,26 @@ public class ChatForegroundService extends Service {
             } else {
                 preview = "New message";
             }
-
             showMessageNotification(author, room, preview);
         } catch (Exception ignored) { }
     };
 
-    /**
-     * Fired on the server's "call:invite" event (server.js ~line 2871–2889),
-     * relayed to this user when someone calls them. Payload shape:
-     *   { callId, type: "voice"|"video", fromUserId, fromUsername, fromAvatar }
-     */
+    /** server "call:invite": { callId, type, fromUserId, fromUsername, fromAvatar } */
     private final Emitter.Listener handleIncomingCall = args -> {
         if (args.length == 0) return;
         try {
             JSONObject data = (JSONObject) args[0];
             String callId = data.optString("callId", "");
-            String callerName = data.optString("fromUsername", "Unknown");
-            String callerUserId = data.optString("fromUserId", "");
-            String callType = data.optString("type", "voice");
-            showIncomingCallNotification(callerName, callId, callerUserId, callType);
+            if (callId.isEmpty()) return;
+            showIncomingCallNotification(
+                    data.optString("fromUsername", "Unknown"),
+                    callId,
+                    data.optString("fromUserId", ""),
+                    data.optString("type", "voice"),
+                    data.optString("fromAvatar", ""));
         } catch (Exception ignored) { }
     };
 
-    /**
-     * Server emits "call:ended" (server.js ~line 2901-2904) if the caller
-     * hangs up before this device answers. Cancels the notification and
-     * tells IncomingCallActivity to close itself if it's on screen.
-     */
     private final Emitter.Listener handleCallEnded = args -> {
         if (args.length == 0) return;
         try {
@@ -223,76 +222,25 @@ public class ChatForegroundService extends Service {
         PendingIntent pendingIntent = null;
         if (openIntent != null) {
             openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            pendingIntent = PendingIntent.getActivity(
-                    this, room.hashCode(), openIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-            );
+            pendingIntent = PendingIntent.getActivity(this, room.hashCode(), openIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         }
-
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID_MESSAGES)
                 .setSmallIcon(getApplicationInfo().icon)
                 .setContentTitle(author)
                 .setContentText(preview)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
-                // Groups by room so repeated messages in the same room replace/stack
-                // sensibly instead of flooding the notification shade.
                 .setGroup("room:" + room);
-
         if (pendingIntent != null) builder.setContentIntent(pendingIntent);
 
         NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        if (manager != null) {
-            manager.notify(notificationIdCounter++, builder.build());
-        }
+        if (manager != null) manager.notify(notificationIdCounter++, builder.build());
     }
 
-    /**
-     * Launches a full-screen, lock-screen-aware call notification, WhatsApp
-     * style, by pointing setFullScreenIntent() at IncomingCallActivity.
-     * Also passes callerUserId + callType through so IncomingCallActivity's
-     * Accept/Decline buttons can emit "call:signal" / "call:decline" back
-     * to the correct toUserId/callId pair.
-     */
-    private void showIncomingCallNotification(String callerName, String callId, String callerUserId, String callType) {
-        Intent fullScreenIntent = new Intent(this, IncomingCallActivity.class);
-        fullScreenIntent.putExtra("callerName", callerName);
-        fullScreenIntent.putExtra("callId", callId);
-        fullScreenIntent.putExtra("callerUserId", callerUserId);
-        fullScreenIntent.putExtra("callType", callType);
-        fullScreenIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-
-        PendingIntent fullScreenPendingIntent = PendingIntent.getActivity(
-                this, callId.hashCode(), fullScreenIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-        );
-
-        String contentText = "video".equals(callType) ? "Incoming video call" : "Incoming voice call";
-
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID_CALLS)
-                .setSmallIcon(getApplicationInfo().icon)
-                .setContentTitle(callerName)
-                .setContentText(contentText)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setCategory(NotificationCompat.CATEGORY_CALL)
-                .setFullScreenIntent(fullScreenPendingIntent, true)
-                .setContentIntent(fullScreenPendingIntent)
-                // Public: shows caller name/text on the lock screen instead of
-                // "Notification hidden" (depends on the user's lock screen
-                // privacy setting, but this requests the more visible option).
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                // Ongoing: can't be swiped away while ringing, same as a real
-                // phone call notification.
-                .setOngoing(true)
-                // Auto-clears after 45s so a missed/answered-elsewhere call
-                // doesn't leave a stuck notification if call:ended is missed.
-                .setTimeoutAfter(45_000)
-                .setAutoCancel(true);
-
-        NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        if (manager != null) {
-            manager.notify(callId.hashCode(), builder.build());
-        }
+    private void showIncomingCallNotification(String callerName, String callId, String callerUserId,
+                                              String callType, String callerAvatar) {
+        CallNotifier.show(this, callerName, callId, callerUserId, callType, callerAvatar);
     }
 
     private void createNotificationChannels() {
@@ -300,24 +248,23 @@ public class ChatForegroundService extends Service {
         NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager == null) return;
 
-        NotificationChannel statusChannel = new NotificationChannel(
-                CHANNEL_ID_STATUS, "Chat connection status", NotificationManager.IMPORTANCE_MIN
-        );
-        statusChannel.setDescription("Keeps chat connected in the background");
-        manager.createNotificationChannel(statusChannel);
+        NotificationChannel status = new NotificationChannel(
+                CHANNEL_ID_STATUS, "Chat connection status", NotificationManager.IMPORTANCE_MIN);
+        status.setDescription("Keeps chat connected in the background");
+        manager.createNotificationChannel(status);
 
-        NotificationChannel messagesChannel = new NotificationChannel(
-                CHANNEL_ID_MESSAGES, "New chat messages", NotificationManager.IMPORTANCE_HIGH
-        );
-        messagesChannel.setDescription("Alerts for new chat messages");
-        manager.createNotificationChannel(messagesChannel);
+        NotificationChannel messages = new NotificationChannel(
+                CHANNEL_ID_MESSAGES, "New chat messages", NotificationManager.IMPORTANCE_HIGH);
+        messages.setDescription("Alerts for new chat messages");
+        manager.createNotificationChannel(messages);
 
-        NotificationChannel callsChannel = new NotificationChannel(
-                CHANNEL_ID_CALLS, "Incoming calls", NotificationManager.IMPORTANCE_HIGH
-        );
-        callsChannel.setDescription("Alerts for incoming voice/video calls");
-        callsChannel.setBypassDnd(true);
-        manager.createNotificationChannel(callsChannel);
+        NotificationChannel calls = new NotificationChannel(
+                CHANNEL_ID_CALLS, "Incoming calls", NotificationManager.IMPORTANCE_HIGH);
+        calls.setDescription("Alerts for incoming voice/video calls");
+        calls.setBypassDnd(true);
+        calls.enableVibration(true);
+        calls.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        manager.createNotificationChannel(calls);
     }
 
     private Notification buildStatusNotification(String statusText) {
@@ -332,23 +279,16 @@ public class ChatForegroundService extends Service {
 
     private void updateStatusNotification(String statusText) {
         NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        if (manager != null) {
-            manager.notify(STATUS_NOTIFICATION_ID, buildStatusNotification(statusText));
-        }
+        if (manager != null) manager.notify(STATUS_NOTIFICATION_ID, buildStatusNotification(statusText));
     }
 
     @Override
     public void onDestroy() {
-        if (socket != null) {
-            socket.disconnect();
-            socket.off();
-        }
+        if (socket != null) { socket.disconnect(); socket.off(); }
         super.onDestroy();
     }
 
     @Nullable
     @Override
-    public IBinder onBind(Intent intent) {
-        return null; // not a bound service
-    }
+    public IBinder onBind(Intent intent) { return null; }
 }
