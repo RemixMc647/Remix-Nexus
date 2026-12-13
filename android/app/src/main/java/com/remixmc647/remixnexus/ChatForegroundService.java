@@ -80,6 +80,7 @@ public class ChatForegroundService extends Service {
 
         if (ACTION_DECLINE_CALL.equals(intent.getAction())) {
             emitCallDecline(intent.getStringExtra(EXTRA_TO_USER_ID), intent.getStringExtra(EXTRA_CALL_ID));
+            if (socket == null) { stopSelf(startId); return START_NOT_STICKY; }
             return START_STICKY;
         }
 
@@ -195,7 +196,8 @@ public class ChatForegroundService extends Service {
                     data.optString("fromUsername", "Unknown"),
                     callId,
                     data.optString("fromUserId", ""),
-                    data.optString("type", "voice"));
+                    data.optString("type", "voice"),
+                    data.optString("fromAvatar", ""));
         } catch (Exception ignored) { }
     };
 
@@ -236,56 +238,9 @@ public class ChatForegroundService extends Service {
         if (manager != null) manager.notify(notificationIdCounter++, builder.build());
     }
 
-    private void showIncomingCallNotification(String callerName, String callId, String callerUserId, String callType) {
-        int base = callId.hashCode();
-
-        // Lock-screen full-screen screen
-        Intent full = new Intent(this, IncomingCallActivity.class);
-        full.putExtra("callerName", callerName);
-        full.putExtra("callId", callId);
-        full.putExtra("callerUserId", callerUserId);
-        full.putExtra("callType", callType);
-        full.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent fullPi = PendingIntent.getActivity(this, base, full,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-
-        // TAP on the notification body -> straight into the app (shows Accept/Decline there)
-        PendingIntent tapPi = PendingIntent.getActivity(this, base + 1,
-                buildCallIntent(this, callId, callerName, callType, false),
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-
-        // ANSWER button -> straight into the app AND auto-accepts
-        PendingIntent answerPi = PendingIntent.getActivity(this, base + 2,
-                buildCallIntent(this, callId, callerName, callType, true),
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-
-        // DECLINE button -> service (no activity launch, so no trampoline problem)
-        Intent decline = new Intent(this, ChatForegroundService.class);
-        decline.setAction(ACTION_DECLINE_CALL);
-        decline.putExtra(EXTRA_CALL_ID, callId);
-        decline.putExtra(EXTRA_TO_USER_ID, callerUserId);
-        PendingIntent declinePi = PendingIntent.getService(this, base + 3, decline,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-
-        String contentText = "video".equals(callType) ? "Incoming video call" : "Incoming voice call";
-
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID_CALLS)
-                .setSmallIcon(getApplicationInfo().icon)
-                .setContentTitle(callerName)
-                .setContentText(contentText)
-                .setPriority(NotificationCompat.PRIORITY_MAX)
-                .setCategory(NotificationCompat.CATEGORY_CALL)
-                .setFullScreenIntent(fullPi, true)
-                .setContentIntent(tapPi)
-                .addAction(0, "Decline", declinePi)
-                .addAction(0, "Answer", answerPi)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setOngoing(true)
-                .setTimeoutAfter(45_000)
-                .setAutoCancel(true);
-
-        NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        if (manager != null) manager.notify(base, builder.build());
+    private void showIncomingCallNotification(String callerName, String callId, String callerUserId,
+                                              String callType, String callerAvatar) {
+        CallNotifier.show(this, callerName, callId, callerUserId, callType, callerAvatar);
     }
 
     private void createNotificationChannels() {
