@@ -124,6 +124,15 @@ module.exports.init = function init(deps) {
 
   // ---------- routes ----------
   const guards = [dbGuard, authMiddleware];
+  // Express 4 ignores errors thrown inside async handlers, so one failed save hangs the request.
+  // This wraps the last handler so any error becomes a clean 500 instead.
+  const post = (path, ...handlers) => {
+    const last = handlers.pop();
+    app.post(path, ...handlers, (req, res) => Promise.resolve(last(req, res)).catch(e => {
+      console.error('arena route ' + path, e);
+      if (!res.headersSent) res.status(500).json({ error: 'Something went wrong. Please try again.' });
+    }));
+  };
 
   app.get('/api/arena/users', ...guards, async (req, res) => {
     try {
@@ -218,7 +227,7 @@ module.exports.init = function init(deps) {
     return c;
   }
 
-  app.post('/api/arena/:id/accept', ...guards, async (req, res) => {
+  post('/api/arena/:id/accept', ...guards, async (req, res) => {
     const c = await load(req, res); if (!c) return;
     if (c.status !== 'pending') return res.status(400).json({ error: 'This challenge is no longer waiting.' });
     if (c.opponent.userId !== uid(req)) return res.status(403).json({ error: 'Only the challenged player can accept.' });
@@ -227,7 +236,7 @@ module.exports.init = function init(deps) {
     res.json({ challenge: brief(c) });
   });
 
-  app.post('/api/arena/:id/decline', ...guards, async (req, res) => {
+  post('/api/arena/:id/decline', ...guards, async (req, res) => {
     const c = await load(req, res); if (!c) return;
     if (c.status !== 'pending') return res.status(400).json({ error: 'This challenge is no longer waiting.' });
     if (c.opponent.userId !== uid(req) && c.challenger.userId !== uid(req)) return res.status(403).json({ error: 'Not your challenge.' });
@@ -237,7 +246,7 @@ module.exports.init = function init(deps) {
     res.json({ challenge: brief(c) });
   });
 
-  app.post('/api/arena/:id/proof', ...guards, async (req, res) => {
+  post('/api/arena/:id/proof', ...guards, async (req, res) => {
     const c = await load(req, res); if (!c) return;
     const me = uid(req);
     if (c.challenger.userId !== me && c.opponent.userId !== me) return res.status(403).json({ error: 'Only the two players can upload proof.' });
@@ -253,7 +262,7 @@ module.exports.init = function init(deps) {
     res.json({ challenge: full(c, me) });
   });
 
-  app.post('/api/arena/:id/vote', ...guards, async (req, res) => {
+  post('/api/arena/:id/vote', ...guards, async (req, res) => {
     const c = await load(req, res); if (!c) return;
     const me = uid(req);
     if (c.status !== 'judging') return res.status(400).json({ error: 'Voting is not open.' });
@@ -267,7 +276,7 @@ module.exports.init = function init(deps) {
     res.json({ challenge: full(c, me) });
   });
 
-  app.post('/api/arena/:id/decide', ...guards, async (req, res) => {
+  post('/api/arena/:id/decide', ...guards, async (req, res) => {
     if (!isRoomOwner(req.user)) return res.status(403).json({ error: 'Admins only.' });
     const c = await load(req, res); if (!c) return;
     if (c.status !== 'judging' && c.status !== 'live') return res.status(400).json({ error: 'This challenge cannot be decided now.' });

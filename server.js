@@ -6,7 +6,11 @@
 //   3) Runs the live chat rooms via Socket.io
 // ===============================================================
 
-require('dotenv').config(); 
+require('dotenv').config();
+
+// Last-resort safety net: log unexpected errors instead of letting one bad request kill the server.
+process.on('unhandledRejection', (err) => console.error('Unhandled rejection:', err));
+process.on('uncaughtException', (err) => console.error('Uncaught exception:', err)); 
 
 const express = require('express');
 const http = require('http');
