@@ -791,7 +791,11 @@ own coturn) to ICE_SERVERS below.
     return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('call-' + Date.now() + '-' + Math.random().toString(36).slice(2));
   }
 
+  // The Nexus AI is a bot, not a person: never allow calls to/with it
+  function isAiRoom(r) { return String(r || '').indexOf('nexus-ai') === 0; }
+
   async function startDMCall(toUserId, toUsername, toAvatar, type) {
+    if (isAiRoom(toUserId) || /^nexus ai$/i.test(String(toUsername || '').replace(/^\S*\s/, ''))) return;
     if (!socket || call || roomCall) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       alert("Calling needs microphone/camera access, and this browser doesn't support it.");
@@ -1003,6 +1007,7 @@ own coturn) to ICE_SERVERS below.
      GROUP / ROOM CALLS (Chat page)
   ----------------------------------------------------------- */
   async function startRoomCall(room, roomName, type) {
+    if (isAiRoom(room)) return; // can't call the AI
     if (!socket || call || roomCall) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       alert("Calling needs microphone/camera access, and this browser doesn't support it.");
@@ -1334,7 +1339,7 @@ own coturn) to ICE_SERVERS below.
      Native Android hooks.
      - nativeAcceptCall : user tapped Accept on the native call screen / the
        notification's Answer button. The invite may still be on its way from
-       the server (app was asleep), so wait up to 20s for it, then accept.
+       the server (app was asleep), so wait up to 45s for it, then accept.
      - nativeDeclineCall: the native side already told the server; just
        clear the local banner/ringtone WITHOUT emitting again.
   ----------------------------------------------------------- */
@@ -1357,7 +1362,7 @@ own coturn) to ICE_SERVERS below.
       if (hasIncomingInvite(callId)) {
         clearInterval(nativeAcceptTimer);
         acceptWhicheverIncoming();
-      } else if (Date.now() - started > 20000) {
+      } else if (Date.now() - started > 45000) {
         clearInterval(nativeAcceptTimer);
       }
     }, 250);
