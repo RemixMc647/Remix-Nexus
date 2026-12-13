@@ -38,7 +38,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleDebug --stacktrace || (sleep 45 && ./gradlew assembleDebug --stacktrace) || (sleep 90 && ./gradlew assembleDebug --stacktrace)
 
       - uses: actions/upload-artifact@v4
         with:
