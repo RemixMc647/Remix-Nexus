@@ -1090,6 +1090,9 @@ app.post('/api/realm/gifts', dbGuard, authMiddleware, banGuard, async (req, res)
       gift, giftLabel: GIFT_LABELS[gift], message
     });
 
+    // Reply right away; the email and phone notification below finish in the background.
+    res.status(201).json({ gift: g, emailed: !!(to.email && (resendClient || mailTransporter)), emailNote: '' });
+
     // Email the recipient through Resend (does not block or break the gift if it fails).
     let emailed = false, emailNote = '';
     if (!to.email) emailNote = 'That player has no email on file.';
@@ -1111,8 +1114,8 @@ app.post('/api/realm/gifts', dbGuard, authMiddleware, banGuard, async (req, res)
       await sendPushToUser(String(to._id), { title: `🎁 ${fromName} sent you a gift!`, body: `${GIFT_LABELS[gift]}${message ? ' — ' + message : ''}`, data: { type: 'realm-gift', url: '/NexusRealm.html#gifts' } });
     } catch (e) { /* push is optional */ }
 
-    res.status(201).json({ gift: g, emailed, emailNote });
-  } catch (e) { console.error('send gift', e); res.status(500).json({ error: 'Could not send gift.' }); }
+    if (emailNote) console.log('Gift email note:', emailNote);
+  } catch (e) { console.error('send gift', e); if (!res.headersSent) res.status(500).json({ error: 'Could not send gift.' }); }
 });
 
 // Username suggestions for the gift form — only the gift sender (the same
