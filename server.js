@@ -89,6 +89,16 @@ if (initializeApp && cert && process.env.FIREBASE_SERVICE_ACCOUNT) {
 }
 
 const app = express();
+app.set('trust proxy', 1); // Render sits behind a proxy: use the real visitor IP for rate limits
+const rateLimit = require('express-rate-limit');
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false,
+  message: { error: 'Too many attempts. Please wait 15 minutes and try again.' }
+});
+const signupLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false,
+  message: { error: 'Too many sign-ups from this network. Please try again later.' }
+});
 
 // ---- CONFIG ----
 const PORT = process.env.PORT || 3000;
@@ -1199,7 +1209,7 @@ async function notifyOwnerOfSignup(user) {
   }
 }
 
-app.post('/api/signup', dbGuard, async (req, res) => {
+app.post('/api/signup', signupLimiter, dbGuard, async (req, res) => {
   try {
     const { username, email, password } = req.body;
 
@@ -1248,7 +1258,7 @@ app.post('/api/signup', dbGuard, async (req, res) => {
 });
 
 // LOGIN
-app.post('/api/login', dbGuard, async (req, res) => {
+app.post('/api/login', authLimiter, dbGuard, async (req, res) => {
   try {
     const { email, password } = req.body;
 
@@ -1497,7 +1507,7 @@ app.delete('/api/me/chats', dbGuard, authMiddleware, async (req, res) => {
 // FORGOT PASSWORD — generates a one-hour reset token. Always returns the
 // same generic message, whether or not the email is registered, so this
 // endpoint can't be used to check which emails have accounts.
-app.post('/api/forgot-password', dbGuard, async (req, res) => {
+app.post('/api/forgot-password', authLimiter, dbGuard, async (req, res) => {
   const genericMessage = 'If an account with that email exists, a reset link has been sent.';
 
   try {
@@ -1606,7 +1616,7 @@ app.post('/api/contact', async (req, res) => {
 });
 
 // RESET PASSWORD — consumes the token generated above
-app.post('/api/reset-password', dbGuard, async (req, res) => {
+app.post('/api/reset-password', authLimiter, dbGuard, async (req, res) => {
   try {
     const { token, newPassword } = req.body;
 
