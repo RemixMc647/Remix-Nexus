@@ -2,7 +2,7 @@
 // Pages and files are fetched live first, so website updates show in the app automatically.
 // If there is no internet (or the server is slow to wake up), the last saved copy is shown instead.
 
-const CACHE_NAME = "remix-nexus-v1";
+const CACHE_NAME = "remix-nexus-v2";
 const NETWORK_TIMEOUT = 4000; // milliseconds to wait before falling back to the saved copy
 
 // Saved when the service worker installs. Add more page paths here if you want them ready offline.
@@ -42,6 +42,16 @@ self.addEventListener("fetch", (e) => {
   if (url.pathname.startsWith("/api/")) return;
   if (url.pathname.startsWith("/socket.io/")) return;
 
+  // Videos and partial (range) downloads are never cached: leave them to the browser.
+  if (request.headers.has("range") || /\.(mp4|webm)$/i.test(url.pathname)) return;
+
+  // Scripts, styles, images and fonts: show the saved copy instantly, refresh it in the background.
+  if (/\.(js|css|png|jpe?g|webp|gif|ico|woff2?)$/i.test(url.pathname)) {
+    e.respondWith(staleWhileRevalidate(request));
+    return;
+  }
+
+  // Pages: always try the live version first so updates show right away.
   e.respondWith(networkFirst(request));
 });
 
@@ -51,7 +61,7 @@ async function networkFirst(request) {
 
   // Start the live request. When it finishes, keep a fresh copy for offline use.
   const live = fetch(request).then((response) => {
-    if (response && response.ok) cache.put(request, response.clone());
+    if (response && response.status === 200) cache.put(request, response.clone());
     return response;
   });
 
@@ -73,6 +83,19 @@ async function networkFirst(request) {
 
     return Response.error();
   }
+}
+
+
+async function staleWhileRevalidate(request) {
+  const cache = await caches.open(CACHE_NAME);
+  const saved = await cache.match(request);
+  const live = fetch(request).then((response) => {
+    if (response && response.status === 200) cache.put(request, response.clone());
+    return response;
+  }).catch(() => null);
+
+  if (saved) return saved;
+  return (await live) || Response.error();
 }
 
 
