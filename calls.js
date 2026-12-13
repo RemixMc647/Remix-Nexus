@@ -54,6 +54,8 @@ own coturn) to ICE_SERVERS below.
   let incomingInvite = null; // a pending 1:1 invite waiting on Accept/Decline
   let incomingRoomInvite = null; // a pending room-call invite
   let incomingGroupInvite = null; // a pending ad-hoc group-call invite
+  let suppressIncomingUI = false; // true while auto-accepting a call the user already answered natively
+  let lastAutoAcceptId = '';
 
   /* -----------------------------------------------------------
      CALL SOUNDS — a ringback tone for the caller ("calling…") and a
@@ -154,6 +156,7 @@ own coturn) to ICE_SERVERS below.
 
   function startIncomingRingtone() {
     stopIncomingRingtone();
+    if (suppressIncomingUI) return;
 
     const customData = localStorage.getItem(CUSTOM_RINGTONE_DATA_KEY);
     if (customData) {
@@ -449,6 +452,7 @@ own coturn) to ICE_SERVERS below.
 
   function showIncomingBanner(text, sub, avatar) {
     buildUI();
+    if (suppressIncomingUI) return;
     document.getElementById('rnIncomingAvatar').textContent = avatar || '🎮';
     incomingText.textContent = text;
     document.getElementById('rnIncomingSub').textContent = sub || '';
@@ -1392,20 +1396,28 @@ own coturn) to ICE_SERVERS below.
     return !!(incomingInvite || incomingRoomInvite || incomingGroupInvite);
   }
   function acceptWhenInviteArrives(callId) {
+    // the same Answer tap can arrive twice (native bridge + deep link): handle it once
+    if (callId && callId === lastAutoAcceptId) return;
+    lastAutoAcceptId = callId || '';
     if (hasIncomingInvite(callId)) { acceptWhicheverIncoming(); return; }
+    if (call || roomCall || groupCall) return; // already on a call
     clearInterval(nativeAcceptTimer);
+    suppressIncomingUI = true; // user already tapped Answer: no second Accept/Decline banner or ringtone
     const started = Date.now();
     nativeAcceptTimer = setInterval(() => {
       if (hasIncomingInvite(callId)) {
         clearInterval(nativeAcceptTimer);
+        suppressIncomingUI = false;
         acceptWhicheverIncoming();
       } else if (Date.now() - started > 45000) {
         clearInterval(nativeAcceptTimer);
+        suppressIncomingUI = false;
       }
     }, 250);
   }
   function clearIncomingLocally() {
     clearInterval(nativeAcceptTimer);
+    suppressIncomingUI = false;
     incomingInvite = null;
     incomingRoomInvite = null;
     incomingGroupInvite = null;

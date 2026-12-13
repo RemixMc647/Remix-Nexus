@@ -170,6 +170,7 @@ What this file does:
   /* ---------- 3. IN-CALL NATIVE HELPERS (mic service, speaker button, proximity) ---------- */
   const CN = Cap.Plugins && Cap.Plugins.ChatNotifications;
   let nativeCallActive = false;
+  let lastReady = null;
   let speakerOn = false;
 
   function ensureSpeakerBtn() {
@@ -201,5 +202,20 @@ What this file does:
       if (CN && CN.setCallActive) Promise.resolve(CN.setCallActive({ active: busy, video })).catch(() => {});
     }
     if (busy) ensureSpeakerBtn();
+
+    // tell native whether this page can show the in-app Accept/Decline banner
+    const ready = !!window.RemixCallsReady;
+    if (ready !== lastReady) {
+      lastReady = ready;
+      if (CN && CN.setCallsUi) Promise.resolve(CN.setCallsUi({ ready })).catch(() => {});
+    }
+    // user tapped "Answer" on the native notification / lock screen -> accept that call
+    if (ready && CN && CN.getPendingAccept) {
+      Promise.resolve(CN.getPendingAccept()).then((r) => {
+        if (r && r.callId) {
+          window.dispatchEvent(new CustomEvent('nativeAcceptCall', { detail: { callId: r.callId } }));
+        }
+      }).catch(() => {});
+    }
   }, 700);
 })();

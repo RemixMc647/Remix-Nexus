@@ -12,17 +12,51 @@ import android.provider.Settings;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    /** true while the app is on screen */
+    public static volatile boolean inForeground = false;
+    /** true while a page with the in-app Accept/Decline banner (calls.js) is loaded */
+    public static volatile boolean callsUiReady = false;
+    /** set when the user tapped "Answer" on the call notification / lock screen */
+    public static volatile String pendingAcceptCallId = null;
+    public static volatile long pendingAcceptTs = 0;
+
+    private void captureAccept(Intent i) {
+        try {
+            Uri d = i == null ? null : i.getData();
+            if (d == null || !"remixnexus".equals(d.getScheme())) return;
+            if (!"1".equals(d.getQueryParameter("accept"))) return;
+            String id = d.getQueryParameter("callId");
+            if (id == null || id.isEmpty()) return;
+            pendingAcceptCallId = id;
+            pendingAcceptTs = System.currentTimeMillis();
+        } catch (Exception ignored) { }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        captureAccept(intent);
+    }
+
+    @Override
+    public void onPause() {
+        inForeground = false;
+        callsUiReady = false;
+        super.onPause();
+    }
     @Override
     public void onCreate(Bundle savedInstanceState) {
         // Plugins must be registered BEFORE super.onCreate()
         registerPlugin(ChatNotificationPlugin.class);
         super.onCreate(savedInstanceState);
         CallNotifier.ensureChannel(this);
+        captureAccept(getIntent());
     }
 
     @Override
     public void onResume() {
         super.onResume();
+        inForeground = true;
         askForFullScreenIntentOnce();
     }
 

@@ -124,6 +124,26 @@ public class ChatNotificationPlugin extends Plugin {
         call.resolve(r);
     }
 
+    /** JS asks: did the user tap Answer natively? (returns the callId once, then forgets it) */
+    @PluginMethod
+    public void getPendingAccept(PluginCall call) {
+        JSObject r = new JSObject();
+        String id = MainActivity.pendingAcceptCallId;
+        if (id != null && System.currentTimeMillis() - MainActivity.pendingAcceptTs < 60000) {
+            r.put("callId", id);
+        }
+        MainActivity.pendingAcceptCallId = null;
+        call.resolve(r);
+    }
+
+    /** JS tells native whether the in-app Accept/Decline banner is available on the current page */
+    @PluginMethod
+    public void setCallsUi(PluginCall call) {
+        Boolean b = call.getBoolean("ready", false);
+        MainActivity.callsUiReady = b != null && b;
+        call.resolve();
+    }
+
     @PluginMethod
     public void setSpeaker(PluginCall call) {
         Boolean on = call.getBoolean("on", false);

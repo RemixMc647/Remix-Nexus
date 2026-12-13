@@ -42,6 +42,8 @@ public final class CallNotifier {
     public static void show(Context c, String callerName, String callId, String callerUserId,
                             String callType, String callerAvatar) {
         if (callId == null || callId.isEmpty()) return;
+        // App is open on a page that already shows Accept/Decline: don't show a second one.
+        if (MainActivity.inForeground && MainActivity.callsUiReady) return;
         ensureChannel(c);
         int base = callId.hashCode();
         if (callerName == null || callerName.isEmpty()) callerName = "Someone";
