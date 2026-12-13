@@ -42,6 +42,7 @@ No server changes needed. Load this file AFTER Chat.js / Contacts.js.
       'transition:transform .15s ease,box-shadow .2s ease;-webkit-tap-highlight-color:transparent;overflow:hidden;}',
       '.nexus-ai-ball:hover{transform:scale(1.07);box-shadow:0 8px 28px rgba(0,102,255,.75),0 0 0 1px rgba(255,255,255,.2) inset;}',
       '.nexus-ai-ball:active{transform:scale(.94);}',
+      'body.nexus-ai-active #callVoiceBtn,body.nexus-ai-active #callVideoBtn,body.nexus-ai-active #roomCallButtons,body.nexus-ai-active #roomVoiceCallBtn,body.nexus-ai-active #roomVideoCallBtn,body.nexus-ai-active #dmCallButtons,body.nexus-ai-active [data-call],body.nexus-ai-active [id*=\"CallBtn\"],body.nexus-ai-active [id*=\"callBtn\"]{display:none !important;}',
       '.nexus-ai-ball .nx-ball-icon{font-size:26px;line-height:58px;width:58px;text-align:center;flex-shrink:0;}',
       '.nexus-ai-ball .nx-ball-label{max-width:0;opacity:0;white-space:nowrap;font-size:14px;font-weight:600;overflow:hidden;',
       'transition:max-width .35s ease,opacity .25s ease,padding .35s ease;}',
