@@ -12,6 +12,7 @@ module.exports.init = function init(deps) {
 
   const MAX_PROOF_CHARS = 1800000;        // ~1.3MB image after base64
   const PENDING_TTL_MS = 30 * 60 * 1000;  // an unanswered challenge expires after 30 min
+  const SAFE_IMG = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/]+={0,2}$/;
   const MIN_MINUTES = 5, MAX_MINUTES = 720;
   const MIN_VOTE_WINDOW_MS = 3 * 60 * 60 * 1000; // voting stays open at least 3h after the timer ends
 
@@ -63,7 +64,7 @@ module.exports.init = function init(deps) {
   }
   function full(c, meId) {
     const out = brief(c);
-    out.proofs = (c.proofs || []).map(p => ({ userId: p.userId, username: p.username, image: p.image, note: p.note, at: p.at }));
+    out.proofs = (c.proofs || []).map(p => ({ userId: p.userId, username: p.username, image: SAFE_IMG.test(String(p.image || '')) ? p.image : '', note: p.note, at: p.at }));
     const mine = (c.votes || []).find(v => v.userId === meId);
     out.myVote = mine ? mine.forUserId : '';
     return out;
@@ -243,7 +244,7 @@ module.exports.init = function init(deps) {
     if (c.status === 'live' && c.endsAt && c.endsAt.getTime() <= Date.now()) await advance(c);
     if (c.status !== 'judging') return res.status(400).json({ error: c.status === 'live' ? 'Proof opens when the timer ends.' : 'Proof is closed for this challenge.' });
     const image = String((req.body || {}).image || '');
-    if (!/^data:image\/(jpeg|png|webp);base64,/i.test(image)) return res.status(400).json({ error: 'Upload a screenshot (JPG, PNG or WebP).' });
+    if (!SAFE_IMG.test(image)) return res.status(400).json({ error: 'Upload a screenshot (JPG, PNG or WebP).' });
     if (image.length > MAX_PROOF_CHARS) return res.status(413).json({ error: 'Image is too big. Try a smaller screenshot.' });
     const who = c.challenger.userId === me ? c.challenger : c.opponent;
     c.proofs = (c.proofs || []).filter(p => p.userId !== me);

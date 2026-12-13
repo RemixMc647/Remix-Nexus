@@ -296,7 +296,7 @@ function renderDetail(force) {
     let body;
     if (!p) body = `<div class="ar-wait">${c.status === 'live' || c.status === 'pending' ? '⏳ Not yet' : '📭 No proof'}</div>`;
     else if (p.kind === 'video') body = `<video src="${esc(p.video)}" ${p.poster ? `poster="${esc(p.poster)}"` : ''} controls playsinline preload="metadata"></video><div class="ar-kind">🎬 Video proof${p.videoDuration ? ' · ' + Math.round(p.videoDuration) + 's' : ''}</div>${p.note ? `<div style="margin-top:4px;color:#aab3e0">${esc(p.note)}</div>` : ''}`;
-    else body = `<img src="${p.image}" alt="Proof by ${esc(u.username)}" data-zoom>${p.note ? `<div style="margin-top:4px;color:#aab3e0">${esc(p.note)}</div>` : ''}`;
+    else body = `<img src="${esc(p.image)}" alt="Proof by ${esc(u.username)}" data-zoom>${p.note ? `<div style="margin-top:4px;color:#aab3e0">${esc(p.note)}</div>` : ''}`;
     return `<div class="ar-proof"><b>${esc(u.username)}</b>${body}</div>`;
   };
   let actions = '';
@@ -326,7 +326,7 @@ function renderDetail(force) {
 document.addEventListener('click', async e => {
   if (!detailOv || !detailOv.contains(e.target)) return;
   const img = e.target.closest('[data-zoom]');
-  if (img) { const z = overlay(`<img src="${img.src}" style="width:100%;border-radius:10px">`); return; }
+  if (img) { const z = overlay(`<img src="${esc(img.src)}" style="width:100%;border-radius:10px">`); return; }
   const d = e.target.closest('[data-d]'), v = e.target.closest('[data-v]'), w = e.target.closest('[data-w]');
   const id = open && open.id;
   try {
