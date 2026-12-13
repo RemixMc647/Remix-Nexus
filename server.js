@@ -526,6 +526,7 @@ const AVATAR_OPTIONS = ['🎮', '🕹️', '👾', '🧱', '🚀', '⚔️', '�
 
 const userSchema = new mongoose.Schema({
   username: { type: String, required: true, unique: true, trim: true },
+  usernameLower: { type: String, default: undefined },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   passwordHash: { type: String, required: true },
   avatar: { type: String, default: '🎮' },
@@ -599,6 +600,12 @@ const userSchema = new mongoose.Schema({
   bannedReason: { type: String, default: '' }
 
 });
+
+// Case-insensitive username uniqueness: "RemixMC" and "remixmc" are the same name.
+userSchema.pre('validate', async function () {
+  if (this.username) this.usernameLower = String(this.username).trim().toLowerCase();
+});
+userSchema.index({ usernameLower: 1 }, { unique: true, partialFilterExpression: { usernameLower: { $type: 'string' } } });
 
 const User = mongoose.model('User', userSchema);
 
