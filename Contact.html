@@ -68,6 +68,27 @@ details.t p{padding:0 0 6px!important;margin:0!important;color:#c9d2ea}
 .contact-form input,.contact-form select,.contact-form textarea{padding:6px 9px!important;font-size:12px!important}
 @media(max-width:820px){.contact-side{display:none!important}}
 </style>
+<!-- Website-only footer: hidden inside the Android and desktop apps -->
+<script>
+(function () {
+  var C = window.Capacitor;
+  var inApp = !!(C && ((C.isNativePlatform && C.isNativePlatform()) || (C.getPlatform && C.getPlatform() !== 'web'))) || /Electron\//i.test(navigator.userAgent || '');
+  if (inApp) document.documentElement.classList.add('is-app');
+})();
+</script>
+<style>
+.footer{box-sizing:border-box;width:100%;flex-shrink:0;grid-column:1/-1;padding:28px 16px calc(28px + env(safe-area-inset-bottom,0px));text-align:center}
+.footer h2{font-size:clamp(17px,4.5vw,24px)}
+.footer .footer-links{display:flex;flex-wrap:wrap;justify-content:center;gap:10px 18px}
+.footer .footer-links a{font-size:14px;padding:4px 0}
+.footer-mini{padding:14px 8px;margin-top:12px;background:transparent}
+.footer-mini h2,.footer-mini p{display:none}
+.footer-mini .footer-links{gap:4px 12px;margin:0 0 6px}
+.footer-mini .footer-links a,.footer-mini small{font-size:11px}
+html body .footer{display:block!important}
+.footer-mini{padding-bottom:84px}
+html.is-app body .footer{display:none!important}
+</style>
 </head>
 <body class="page-contact">
 
@@ -159,6 +180,24 @@ details.t p{padding:0 0 6px!important;margin:0!important;color:#c9d2ea}
   </div>
 
 </section>
+   <footer class="footer">
+    <h2>🎮 ♨𝕽𝖊𝖒𝖎𝖝 𝕹𝖊𝖝𝖚𝖘</h2>
+    <p>Play &bull; Chat &bull; Watch</p>
+    <div class="footer-links">
+        <a href="./index.html">Home</a>
+        <a href="./Trending.html">Live</a>
+        <a href="./Chat.html">Chat</a>
+         <a href="./Contacts.html">Contacts</a>
+        <a href="./Search.html">Search</a>
+        <a href="./Profile.html">Profile</a>
+        <a href="./About.html">About</a>
+        <a href="./Contact.html">Contact</a>
+        <a href="./Terms.html">Terms of Service</a>
+        <a href="https://www.youtube.com/@remixmc-d6v" target="_blank" rel="noopener">▶ YouTube</a>
+        <a href="./Privacy.html">🔒 Privacy Policy</a>
+    </div>
+    <small>&copy; 2026 𝕽𝖊𝖒𝖎𝖝 𝕹𝖊𝖝𝖚𝖘 Gaming Society. All Rights Reserved.</small>
+</footer>
 <script src="./config.js"></script>
 <script src="./Contact.js"></script>
     <script src="/js/pwa-register.js"></script>
